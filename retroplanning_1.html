@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Retroplanning</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,sans-serif;background:#f5f5f3;color:#1a1a19;padding:2rem;min-height:100vh}
+h1{font-size:20px;font-weight:500;margin-bottom:1.5rem;color:#1a1a19}
+.header{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin-bottom:1.5rem}
+.field{display:flex;flex-direction:column;gap:4px}
+.field label{font-size:12px;color:#888780}
+.field input,.field select{height:36px;border:0.5px solid #b4b2a9;border-radius:8px;padding:0 10px;font-size:14px;background:#fff;color:#1a1a19}
+.btn{height:36px;padding:0 16px;border:0.5px solid #b4b2a9;border-radius:8px;font-size:14px;cursor:pointer;background:#fff;color:#1a1a19}
+.btn:hover{background:#f1efe8}
+.btn-add{background:#e6f1fb;color:#185fa5;border-color:#b5d4f4}
+.btn-dl{background:#e1f5ee;color:#0f6e56;border-color:#9fe1cb}
+.btn-reset{background:#fcebeb;color:#a32d2d;border-color:#f7c1c1}
+.tasks-header{display:grid;grid-template-columns:2fr 1fr 90px 80px;gap:8px;padding:0 8px;margin-bottom:6px}
+.tasks-header span{font-size:11px;color:#888780;text-transform:uppercase;letter-spacing:.04em}
+.task-row{display:grid;grid-template-columns:2fr 1fr 90px 80px;gap:8px;align-items:center;padding:6px 8px;border-radius:8px;background:#fff;border:0.5px solid #d3d1c7;margin-bottom:6px}
+.task-row input,.task-row select{height:30px;border:0.5px solid #d3d1c7;border-radius:6px;padding:0 8px;font-size:13px;background:#f1efe8;color:#1a1a19;width:100%}
+.del-btn{height:28px;width:28px;border:0.5px solid #d3d1c7;border-radius:6px;font-size:14px;cursor:pointer;background:transparent;color:#888780;display:flex;align-items:center;justify-content:center}
+.del-btn:hover{background:#fcebeb;color:#a32d2d}
+.timeline{margin-top:1.5rem;overflow-x:auto}
+.gantt{position:relative;min-width:600px}
+.gantt-row{display:flex;align-items:center;margin-bottom:6px;gap:8px}
+.gantt-label{width:160px;flex-shrink:0;font-size:12px;color:#5f5e5a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}
+.gantt-track{flex:1;height:28px;background:#f1efe8;border-radius:4px;position:relative}
+.gantt-bar{height:100%;border-radius:4px;position:absolute;display:flex;align-items:center;padding:0 8px;font-size:11px;font-weight:500;white-space:nowrap;overflow:hidden}
+.gantt-axis{display:flex;margin-left:168px;margin-bottom:4px}
+.gantt-tick{flex:1;text-align:center;font-size:10px;color:#888780}
+.empty{text-align:center;padding:2rem;color:#888780;font-size:14px;border:0.5px dashed #d3d1c7;border-radius:12px}
+.summary{display:flex;gap:12px;flex-wrap:wrap;margin-top:1rem}
+.stat{background:#fff;border-radius:8px;padding:12px 16px;flex:1;min-width:100px;border:0.5px solid #d3d1c7}
+.stat-lbl{font-size:11px;color:#888780;margin-bottom:4px}
+.stat-val{font-size:18px;font-weight:500;color:#1a1a19}
+.card{background:#fff;border-radius:12px;padding:1.5rem;border:0.5px solid #d3d1c7;margin-bottom:1.5rem}
+.saved-badge{font-size:11px;color:#1D9E75;background:#e1f5ee;border:0.5px solid #9fe1cb;border-radius:6px;padding:3px 10px;opacity:0;transition:opacity .4s;align-self:center}
+.saved-badge.show{opacity:1}
+@media print{.btn-add,.btn-dl,.btn-reset,.del-btn,.task-row input,.task-row select,.header .btn,.saved-badge{display:none}.card{border:none;padding:0}}
+</style>
+</head>
+<body>
+<h1 id="page-title">Retroplanning</h1>
+
+<div class="card">
+  <div class="header">
+    <div class="field" style="flex:2;min-width:180px">
+      <label>Nom du projet</label>
+      <input type="text" id="proj-name" placeholder="Mon projet" oninput="updateTitle();save()" />
+    </div>
+    <div class="field">
+      <label>Date de départ</label>
+      <input type="date" id="startdate" onchange="save();render()" />
+    </div>
+    <div class="field">
+      <label>Date d'échéance</label>
+      <input type="date" id="deadline" onchange="save();render()" />
+    </div>
+    <button class="btn btn-add" onclick="addTask()">+ Ajouter une tâche</button>
+    <button class="btn btn-dl" onclick="window.print()">⬇ PDF</button>
+    <button class="btn btn-reset" onclick="resetAll()">Réinitialiser</button>
+    <span class="saved-badge" id="saved-badge">Sauvegardé</span>
+  </div>
+
+  <div class="tasks-header">
+    <span>Tâche</span>
+    <span>Priorité</span>
+    <span>Durée (j)</span>
+    <span></span>
+  </div>
+  <div id="tasks-list"></div>
+</div>
+
+<div class="card" id="timeline" style="display:none">
+  <div style="font-size:14px;font-weight:500;color:#1a1a19;margin-bottom:4px" id="tl-heading">Retroplanning</div>
+  <div class="summary">
+    <div class="stat"><div class="stat-lbl">Tâches</div><div class="stat-val" id="s-tasks">0</div></div>
+    <div class="stat"><div class="stat-lbl">Jours total</div><div class="stat-val" id="s-days">0</div></div>
+    <div class="stat"><div class="stat-lbl">Jours restants</div><div class="stat-val" id="s-left">—</div></div>
+    <div class="stat"><div class="stat-lbl">Début calculé</div><div class="stat-val" id="s-start">—</div></div>
+  </div>
+  <div id="gantt" class="gantt" style="margin-top:1.5rem"></div>
+</div>
+<div id="empty-tl" class="empty">Ajoutez des tâches et définissez une échéance pour générer le retroplanning.</div>
+
+<script>
+const COLORS=['#378ADD','#1D9E75','#D85A30','#7F77DD','#BA7517','#D4537E','#639922','#E24B4A'];
+const LIGHT=['#E6F1FB','#E1F5EE','#FAECE7','#EEEDFE','#FAEEDA','#FBEAF0','#EAF3DE','#FCEBEB'];
+const TEXT=['#0C447C','#085041','#993C1D','#3C3489','#854F0B','#72243E','#27500A','#791F1F'];
+const PRIO={critique:0,haute:1,moyenne:2,basse:3};
+const KEY='retroplanning_v1';
+let tasks=[];
+let tid=0;
+
+function fmt(d){return d.toISOString().slice(0,10)}
+function parseD(s){const[y,m,d]=s.split('-');return new Date(+y,+m-1,+d)}
+function diffDays(a,b){return Math.round((b-a)/86400000)}
+function fmtDate(d){return d.getDate()+'/'+(d.getMonth()+1)+'/'+d.getFullYear()}
+
+function updateTitle(){
+  const v=document.getElementById('proj-name').value||'Retroplanning';
+  document.getElementById('page-title').textContent='Retroplanning — '+v;
+  document.title='Retroplanning — '+v;
+}
+
+function showSaved(){
+  const b=document.getElementById('saved-badge');
+  b.classList.add('show');
+  clearTimeout(b._t);
+  b._t=setTimeout(()=>b.classList.remove('show'),1800);
+}
+
+function save(){
+  try{
+    localStorage.setItem(KEY,JSON.stringify({
+      projName:document.getElementById('proj-name').value,
+      deadline:document.getElementById('deadline').value,
+      startdate:document.getElementById('startdate').value,
+      tasks,tid
+    }));
+    showSaved();
+  }catch(e){}
+}
+
+function load(){
+  let data=null;
+  try{data=JSON.parse(localStorage.getItem(KEY));}catch(e){}
+  if(!data){
+    const today=new Date();
+    document.getElementById('deadline').value=fmt(new Date(today.getFullYear(),today.getMonth()+2,today.getDate()));
+    document.getElementById('startdate').value=fmt(today);
+    addTask('Définir les objectifs','critique',3);
+    addTask('Conception & maquettes','haute',7);
+    addTask('Développement','haute',14);
+    addTask('Tests & recette','moyenne',5);
+    addTask('Communication & lancement','haute',3);
+    return;
+  }
+  document.getElementById('proj-name').value=data.projName||'';
+  document.getElementById('deadline').value=data.deadline||'';
+  document.getElementById('startdate').value=data.startdate||'';
+  tasks=data.tasks||[];
+  tid=data.tid||tasks.length;
+  updateTitle();
+  renderTasks();
+  render();
+}
+
+function resetAll(){
+  if(!confirm('Réinitialiser tout le retroplanning ?'))return;
+  try{localStorage.removeItem(KEY);}catch(e){}
+  tasks=[];tid=0;
+  document.getElementById('proj-name').value='';
+  document.getElementById('deadline').value='';
+  document.getElementById('startdate').value='';
+  updateTitle();
+  renderTasks();
+  render();
+}
+
+function addTask(name='',prio='haute',dur=5){
+  tasks.push({id:tid++,name,prio,dur});
+  save();
+  renderTasks();
+  render();
+}
+
+function removeTask(id){
+  tasks=tasks.filter(t=>t.id!==id);
+  save();
+  renderTasks();
+  render();
+}
+
+function updateField(idx,field,value){
+  if(field==='dur') tasks[idx].dur=Math.max(1,+value||1);
+  else tasks[idx][field]=value;
+  save();
+  render();
+}
+
+function renderTasks(){
+  const el=document.getElementById('tasks-list');
+  if(!tasks.length){
+    el.innerHTML='<div class="empty" style="margin-bottom:8px">Aucune tâche — cliquez sur "+ Ajouter une tâche"</div>';
+    return;
+  }
+  el.innerHTML=tasks.map((t,i)=>`
+    <div class="task-row">
+      <input type="text" value="${t.name.replace(/"/g,'&quot;')}" placeholder="Nom de la tâche" oninput="tasks[${i}].name=this.value;save();render()"/>
+      <select onchange="updateField(${i},'prio',this.value)">
+        <option value="critique"${t.prio==='critique'?' selected':''}>Critique</option>
+        <option value="haute"${t.prio==='haute'?' selected':''}>Haute</option>
+        <option value="moyenne"${t.prio==='moyenne'?' selected':''}>Moyenne</option>
+        <option value="basse"${t.prio==='basse'?' selected':''}>Basse</option>
+      </select>
+      <input type="number" min="1" max="365" value="${t.dur}" oninput="updateField(${i},'dur',this.value)"/>
+      <button class="del-btn" onclick="removeTask(${t.id})">✕</button>
+    </div>`).join('');
+}
+
+function render(){
+  const dlStr=document.getElementById('deadline').value;
+  const stStr=document.getElementById('startdate').value;
+  const projName=document.getElementById('proj-name').value||'Mon projet';
+  if(!dlStr||!stStr||!tasks.length){
+    document.getElementById('timeline').style.display='none';
+    document.getElementById('empty-tl').style.display='block';
+    return;
+  }
+  const deadline=parseD(dlStr);
+  const startDate=parseD(stStr);
+  const totalSpan=diffDays(startDate,deadline);
+  if(totalSpan<=0)return;
+
+  const sorted=[...tasks].sort((a,b)=>PRIO[a.prio]-PRIO[b.prio]);
+  let cursor=deadline;
+  const scheduled=sorted.map((t,i)=>{
+    const end=new Date(cursor);
+    const start=new Date(cursor-t.dur*86400000);
+    cursor=start;
+    return{...t,startD:start,endD:end,colorIdx:i%COLORS.length};
+  }).reverse();
+
+  const totalDays=scheduled.reduce((s,t)=>s+t.dur,0);
+  const daysLeft=diffDays(new Date(),deadline);
+  document.getElementById('s-tasks').textContent=tasks.length;
+  document.getElementById('s-days').textContent=totalDays;
+  document.getElementById('s-left').textContent=daysLeft>=0?daysLeft+' j':'Dépassé';
+  document.getElementById('s-start').textContent=fmtDate(scheduled[0].startD);
+  document.getElementById('tl-heading').textContent='Retroplanning — '+projName;
+
+  const numTicks=7;
+  let ticks='';
+  for(let i=0;i<=numTicks;i++){
+    const d=new Date(startDate.getTime()+(totalSpan/numTicks)*i*86400000);
+    ticks+=`<div class="gantt-tick">${d.getDate()}/${d.getMonth()+1}</div>`;
+  }
+  const nowPct=Math.min(100,Math.max(0,diffDays(startDate,new Date())/totalSpan*100));
+  const todayLine=`<div style="position:absolute;top:0;bottom:0;left:${nowPct.toFixed(1)}%;width:1.5px;background:#b4b2a9;z-index:5"><span style="position:absolute;top:-16px;left:50%;transform:translateX(-50%);font-size:10px;color:#888780;white-space:nowrap">auj.</span></div>`;
+
+  const rows=scheduled.map(t=>{
+    const left=Math.max(0,diffDays(startDate,t.startD)/totalSpan*100);
+    const width=Math.min(100-left,t.dur/totalSpan*100);
+    const lbl=t.name||'Sans titre';
+    return`<div class="gantt-row">
+      <div class="gantt-label" title="${lbl}">${lbl}</div>
+      <div class="gantt-track">
+        <div class="gantt-bar" style="left:${left.toFixed(1)}%;width:${width.toFixed(1)}%;background:${LIGHT[t.colorIdx]};color:${TEXT[t.colorIdx]};border:1px solid ${COLORS[t.colorIdx]}">${width>12?lbl:''}</div>
+      </div>
+    </div>`;
+  }).join('');
+
+  document.getElementById('gantt').innerHTML=`<div class="gantt-axis">${ticks}</div><div style="position:relative">${todayLine}${rows}</div>`;
+  document.getElementById('timeline').style.display='block';
+  document.getElementById('empty-tl').style.display='none';
+}
+
+load();
+</script>
+</body>
+</html>
